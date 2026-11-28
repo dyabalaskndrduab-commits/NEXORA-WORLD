@@ -2,13 +2,13 @@
 
 Android-first 2.5D social virtual-world project built with Kotlin, OpenGL ES and a Node.js/Socket.IO backend.
 
-## Current backend milestone: 0.5.1 — PostgreSQL account persistence
+## Current backend milestone: 0.5.2 — mobile reconnect grace
 
 The Android client contains a playable 140 × 140 city district with touch movement, a generated GLB avatar, orbit camera, roads, plaza, towers, retail buildings, parks, landmarks and building collision. The social client includes account registration/login, encrypted token storage, Socket.IO authentication, remote player rendering, room creation/join/leave, public-room listing and room chat.
 
-The backend owns player identity, room membership, invite codes, movement validation and room-scoped chat. This milestone adds a PostgreSQL account store and a versioned database migration. Production mode refuses to start with in-memory accounts. The Android app remains version 0.5.0; this backend-only update does not produce a new Android APK.
+The backend owns player identity, room membership, invite codes, movement validation and room-scoped chat. The backend persists account records in PostgreSQL and now retains a disconnected player's room membership for a short reconnect grace period (45 seconds by default). A reconnect from the same authenticated account cancels pending removal; after expiry, normal host-transfer/room-cleanup rules run. The Android app remains version 0.5.0; this backend-only update does not require a new Android APK.
 
-**Important scope boundary:** only account records are persisted in 0.5.1. Active player presence, private-room membership/invite codes and chat history remain transient and are cleared when the server process stops. The project is not yet a production-ready live service.
+**Important scope boundary:** only account records are persisted. Active player presence, private-room membership/invite codes and chat history remain transient and are cleared when the server process stops. The reconnect grace is in-memory only. The project is not yet a production-ready live service.
 
 ## Android build
 
@@ -35,8 +35,8 @@ No production backend URL or database credentials are committed to this reposito
 
 ## Next milestones
 
-1. Deploy PostgreSQL and the backend with secrets configured; verify Android login and two-device room play.
-2. Persist profile fields and progression; decide an explicit lifecycle for private-room reservations (active rooms should not blindly survive a crash).
+1. Persist room reservations and profile/progression data with an explicit crash-recovery and expiry policy.
+2. Deploy PostgreSQL and the backend with secrets configured; verify Android login and two-device room play.
 3. Add friend requests, moderation, reporting, and abuse controls.
 4. Import the supplied GLB with texture handling and a rig/animation workflow.
 5. Add shared Socket.IO coordination before horizontally scaling the backend.
