@@ -21,8 +21,9 @@ The production backend requires PostgreSQL and never silently falls back to memo
 3. In production, set `DATABASE_SSL=require` so the connection uses TLS. Keep certificate verification enabled; only use `DATABASE_SSL_REJECT_UNAUTHORIZED=false` as a temporary provider-specific workaround.
 4. Set `JWT_SECRET` to a cryptographically random value of at least 32 characters.
 5. Set `NODE_ENV=production`, `CORS_ORIGIN` to the exact allowed web origin(s), and `PORT` if required by the host.
-6. Run the schema migration once: `npm run migrate`.
-7. Start the service: `npm start`.
+6. Optionally set `DISCONNECT_GRACE_MS` (default 45000; clamped to 5000–120000) to control mobile reconnect grace.
+7. Run the schema migration once: `npm run migrate`.
+8. Start the service: `npm start`.
 
 The migration creates `nexora_accounts` with a UUID primary key, a unique normalized username, a password-hash column, and timestamps. Passwords continue to be hashed with bcrypt before they reach the database. SQL values are passed as parameters, not interpolated into query strings.
 
@@ -43,7 +44,7 @@ Socket.IO events require a JWT in `handshake.auth.token`.
 - client -> server: `rooms:list`
 - server -> client: `room:created`, `room:joined`, `room:state`, `room:closed`, `room:host_changed`, `rooms:list`
 
-Private rooms have cryptographically random eight-character invite codes and a capacity of 2–12 players. The public room directory never returns private rooms or their invite codes. Host ownership transfers when the host leaves; an empty private room is removed and its code becomes invalid.
+Private rooms have cryptographically random eight-character invite codes and a capacity of 2–12 players. The public room directory never returns private rooms or their invite codes. Host ownership transfers when the host leaves; an empty private room is removed and its code becomes invalid. A disconnected player temporarily keeps their membership for 45 seconds by default, allowing mobile Wi-Fi/cellular handoffs to reconnect without losing the room. The grace timer is cancelled when the same authenticated account reconnects. If it expires, normal departure cleanup runs, including host transfer or room closure. This grace state is process-local and does not survive a backend restart.
 
 ## Movement and chat
 
@@ -56,4 +57,4 @@ Run `npm test`, then check `src/server.js`, `src/account-store.js`, and `src/mig
 
 ## Important limitations
 
-This milestone persists account records only. Active player presence, private room membership, room invite codes, and chat history remain ephemeral and are intentionally cleared when the server restarts. Before public launch, also add shared Socket.IO coordination for multiple backend instances, persistent profile/progression data, moderation/reporting, monitoring, backups, and a production security review.
+This milestone persists account records only. Active player presence, private room membership, room invite codes, and chat history remain ephemeral and are cleared when the server restarts. The new disconnect grace only protects short network interruptions while the same backend process remains alive. Before public launch, also add shared Socket.IO coordination for multiple backend instances, persistent profile/progression data, moderation/reporting, monitoring, backups, and a production security review.

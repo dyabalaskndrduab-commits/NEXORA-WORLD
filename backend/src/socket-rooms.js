@@ -1,8 +1,25 @@
 import { DEFAULT_ROOM_ID } from "./room-manager.js";
 
 /** Attach authenticated room, movement, and chat events to one Socket.IO socket. */
-export function attachRoomSocket({ io, socket, world, player, activeSockets, online }) {
+export function attachRoomSocket({
+  io,
+  socket,
+  world,
+  player,
+  activeSockets,
+  online,
+  pendingDisconnects = new Map(),
+  disconnectGraceMs = 45_000,
+  scheduleTimeout = setTimeout,
+  cancelTimeout = clearTimeout
+}) {
   const playerId = player.id;
+  const pendingDisconnect = pendingDisconnects.get(playerId);
+  const resumedAfterDisconnect = Boolean(pendingDisconnect);
+  if (pendingDisconnect) {
+    cancelTimeout(pendingDisconnect);
+    pendingDisconnects.delete(playerId);
+  }
   const previousSocketId = activeSockets.get(playerId);
   activeSockets.set(playerId, socket.id);
   online.set(socket.id, player);
@@ -37,7 +54,7 @@ export function attachRoomSocket({ io, socket, world, player, activeSockets, onl
   socket.join(player.roomId);
   socket.emit("world:identity", { playerId });
   emitState(player.roomId);
-  if (!previousSocketId) socket.to(player.roomId).emit("player:joined", player);
+  if (!previousSocketId && !resumedAfterDisconnect) socket.to(player.roomId).emit("player:joined", player);
   broadcastState(player.roomId);
 
   socket.on("room:create", payload => {
@@ -117,15 +134,27 @@ export function attachRoomSocket({ io, socket, world, player, activeSockets, onl
 
   socket.on("disconnect", () => {
     online.delete(socket.id);
+    // A replaced socket must never schedule removal for the newer connection.
     if (activeSockets.get(playerId) !== socket.id) return;
     activeSockets.delete(playerId);
-    const removed = world.removePlayer(playerId);
-    if (!removed) return;
-    socket.to(removed.previousRoomId).emit("player:left", { id: playerId });
-    if (removed.previousRoomHostId) {
-      io.to(removed.previousRoomId).emit("room:host_changed", { hostId: removed.previousRoomHostId });
-    }
-    if (removed.previousRoomClosed) io.to(removed.previousRoomId).emit("room:closed", { roomId: removed.previousRoomId });
-    else broadcastState(removed.previousRoomId);
+
+    // Keep room membership briefly so mobile network handoffs do not eject players
+    // or transfer room ownership during a short connectivity interruption.
+    const timer = scheduleTimeout(() => {
+      if (pendingDisconnects.get(playerId) !== timer) return;
+      pendingDisconnects.delete(playerId);
+      if (activeSockets.has(playerId)) return;
+
+      const removed = world.removePlayer(playerId);
+      if (!removed) return;
+      io.to(removed.previousRoomId).emit("player:left", { id: playerId });
+      if (removed.previousRoomHostId) {
+        io.to(removed.previousRoomId).emit("room:host_changed", { hostId: removed.previousRoomHostId });
+      }
+      if (removed.previousRoomClosed) io.to(removed.previousRoomId).emit("room:closed", { roomId: removed.previousRoomId });
+      else broadcastState(removed.previousRoomId);
+    }, disconnectGraceMs);
+    pendingDisconnects.set(playerId, timer);
+    timer?.unref?.();
   });
 }
