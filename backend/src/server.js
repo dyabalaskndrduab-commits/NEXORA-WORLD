@@ -23,6 +23,11 @@ const world = new RoomManager();
 const accountStore = await createAccountStore();
 const online = new Map();
 const activeSockets = new Map();
+const pendingDisconnects = new Map();
+const requestedDisconnectGraceMs = Number(process.env.DISCONNECT_GRACE_MS ?? 45_000);
+const disconnectGraceMs = Number.isFinite(requestedDisconnectGraceMs)
+  ? Math.max(5_000, Math.min(120_000, requestedDisconnectGraceMs))
+  : 45_000;
 const authAttempts = new Map();
 
 app.use(cors({ origin }));
@@ -106,7 +111,7 @@ io.use((socket, next) => {
 });
 io.on("connection", socket => {
   const player = world.joinWorld(String(socket.user.sub), socket.user.username);
-  attachRoomSocket({ io, socket, world, player, activeSockets, online });
+  attachRoomSocket({ io, socket, world, player, activeSockets, online, pendingDisconnects, disconnectGraceMs });
 });
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`NEXORA backend listening on ${PORT} (account storage: ${accountStore.kind})`);
