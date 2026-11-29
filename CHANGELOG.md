@@ -1,3 +1,14 @@
+## 0.5.3 — persistent private rooms
+
+- Add PostgreSQL storage for private-room definitions, invite codes, host account IDs, and durable account membership reservations.
+- Restore private rooms before accepting new Socket.IO connections; returning accounts automatically re-enter their reserved room.
+- Count offline reservations toward room capacity so server restarts do not allow overbooking.
+- Treat an intentional `room:leave` as reservation release; disconnect expiry preserves the reservation while transferring active host ownership when another member is online.
+- Apply versioned migrations in sorted order and fail production startup if the private-room schema is missing.
+- Serialize room-state writes; if a database write fails, mark health as 503 and disconnect/reject game sockets rather than continuing with non-durable room state.
+- Add room-store unit tests and extend PostgreSQL integration coverage to verify private-room reservations load after a backend process restart.
+- Android remains at 0.5.0; this backend-only milestone does not require a new APK.
+
 # Changelog
 
 ## 0.5.1 — PostgreSQL account persistence
