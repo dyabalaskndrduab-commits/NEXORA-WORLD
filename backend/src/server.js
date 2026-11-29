@@ -85,7 +85,7 @@ app.get("/health", (_req, res) => {
   const healthy = roomPersistenceHealthy;
   return res.status(healthy ? 200 : 503).json({
     ok: healthy, service: "nexora-world", online: world.players.size,
-    activeRooms: world.rooms.size, privateRoomReservations: world.listPrivateRoomsForPersistence().length,
+    activeRooms: world.rooms.size, privateRoomCount: world.listPrivateRoomsForPersistence().length,
     accountStorage: accountStore.kind, roomStorage: roomStore.kind
   });
 });
