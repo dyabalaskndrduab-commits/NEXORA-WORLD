@@ -104,7 +104,7 @@ test("movement cannot use invalid or out-of-world coordinates", () => {
   assert.throws(() => world.movePlayer("p1", 1.2, 0.66, { now: now() }), { code: "INVALID_POSITION" });
 });
 
-test("disconnecting a host transfers ownership or closes the room", () => {
+test("disconnecting a host transfers active ownership but keeps durable room reservations", () => {
   const { world } = createManager();
   world.joinWorld("host", "Host");
   world.joinWorld("guest", "Guest");
@@ -114,6 +114,51 @@ test("disconnecting a host transfers ownership or closes the room", () => {
   assert.equal(removed.previousRoomHostId, "guest");
   assert.equal(world.getRoomSummary(created.player.roomId).hostId, "guest");
   const last = world.removePlayer("guest");
-  assert.equal(last.previousRoomClosed, true);
-  assert.equal(world.getRoomSummary(created.player.roomId), null);
+  assert.equal(last.previousRoomClosed, false);
+  assert.equal(world.getRoomSummary(created.player.roomId).hostId, "guest");
+  assert.deepEqual(world.listPrivateRoomsForPersistence()[0].memberIds.sort(), ["guest", "host"]);
+});
+
+
+test("private room definitions and account reservations restore after a backend restart", () => {
+  const { world } = createManager();
+  world.joinWorld("host", "Host");
+  world.joinWorld("guest", "Guest");
+  const created = world.createPrivateRoom("host", { name: "Persistent friends", maxPlayers: 3 });
+  world.joinPrivateRoom("guest", created.code);
+  const saved = world.listPrivateRoomsForPersistence();
+
+  const restarted = new RoomManager({ clock: () => 9_000 });
+  assert.equal(restarted.restorePrivateRooms(saved), 1);
+  assert.equal(restarted.getRoomSummary(created.player.roomId).playerCount, 0);
+  assert.equal(restarted.getPublicRooms().length, 1);
+  assert.equal(restarted.joinWorld("guest", "Guest").roomId, created.player.roomId);
+  assert.equal(restarted.joinWorld("host", "Host").roomId, created.player.roomId);
+  assert.equal(restarted.getRoomSummary(created.player.roomId).playerCount, 2);
+});
+
+test("offline reservations still count toward room capacity and intentional leave releases them", () => {
+  const { world } = createManager();
+  world.joinWorld("host", "Host");
+  world.joinWorld("guest", "Guest");
+  world.joinWorld("late", "Late");
+  const created = world.createPrivateRoom("host", { maxPlayers: 2 });
+  world.joinPrivateRoom("guest", created.code);
+  world.removePlayer("guest");
+  assert.throws(() => world.joinPrivateRoom("late", created.code), { code: "ROOM_FULL" });
+  world.joinWorld("guest", "Guest");
+  world.leaveRoom("guest");
+  const joined = world.joinPrivateRoom("late", created.code);
+  assert.equal(joined.room.playerCount, 2);
+});
+
+
+test("invalid persisted private-room records are ignored by the room manager", () => {
+  const world = new RoomManager();
+  const restored = world.restorePrivateRooms([{
+    id: "private-BAD", code: "BAD", name: "Broken", maxPlayers: 99,
+    hostId: "missing-account", memberIds: []
+  }]);
+  assert.equal(restored, 0);
+  assert.equal(world.rooms.size, 1);
 });
