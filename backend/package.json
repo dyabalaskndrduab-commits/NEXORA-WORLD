@@ -1,12 +1,12 @@
 {
   "name": "nexora-world-backend",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/account-store.test.js test/room-manager.test.js test/socket-rooms.test.js",
+    "test": "node --test test/account-store.test.js test/room-store.test.js test/room-manager.test.js test/socket-rooms.test.js",
     "migrate": "node src/migrate.js",
     "test:integration": "node --test test/postgres.integration.test.js"
   },

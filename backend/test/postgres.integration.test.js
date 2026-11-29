@@ -6,10 +6,12 @@ import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 const databaseUrl = process.env.DATABASE_URL;
-test("PostgreSQL accounts survive a backend process restart", { skip: !databaseUrl }, async () => {
+test("PostgreSQL accounts and private-room reservations survive a backend process restart", { skip: !databaseUrl }, async () => {
   const username = `nexora_${randomBytes(5).toString("hex")}`;
   const password = "nexora-test-password-2026";
   const jwtSecret = "ci-only-secret-with-more-than-thirty-two-characters";
+  const inviteCode = `ROOM${randomBytes(2).toString("hex").toUpperCase()}`;
+  const roomId = `private-${inviteCode}`;
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   let child;
@@ -48,6 +50,8 @@ test("PostgreSQL accounts survive a backend process restart", { skip: !databaseU
     await startServer();
     const health = await fetch(`${baseUrl}/health`).then(response => response.json());
     assert.equal(health.accountStorage, "postgres");
+    assert.equal(health.roomStorage, "postgres");
+    assert.equal(health.privateRoomCount, 0);
     const registration = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password })
@@ -55,8 +59,20 @@ test("PostgreSQL accounts survive a backend process restart", { skip: !databaseU
     assert.equal(registration.status, 201);
     const registered = await registration.json();
     assert.ok(registered.user.id);
+
+    const { createRoomStore } = await import("../src/room-store.js");
+    const roomStore = await createRoomStore();
+    await roomStore.replacePrivateRooms([{
+      id: roomId, code: inviteCode, name: "Restart test room", maxPlayers: 4,
+      hostId: registered.user.id, createdAt: new Date().toISOString(),
+      memberIds: [registered.user.id]
+    }]);
+    await roomStore.close();
+
     await stopServer();
     await startServer();
+    const restartedHealth = await fetch(`${baseUrl}/health`).then(response => response.json());
+    assert.equal(restartedHealth.privateRoomCount, 1);
     const login = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password })
@@ -64,6 +80,12 @@ test("PostgreSQL accounts survive a backend process restart", { skip: !databaseU
     assert.equal(login.status, 200);
     const loggedIn = await login.json();
     assert.equal(loggedIn.user.id, registered.user.id);
+    const restoredRoomStore = await createRoomStore();
+    const [restoredRoom] = await restoredRoomStore.loadPrivateRooms();
+    assert.equal(restoredRoom.id, roomId);
+    assert.deepEqual(restoredRoom.memberIds, [registered.user.id]);
+    await restoredRoomStore.replacePrivateRooms([]);
+    await restoredRoomStore.close();
     const duplicate = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password })
@@ -77,6 +99,7 @@ test("PostgreSQL accounts survive a backend process restart", { skip: !databaseU
       ...(process.env.DATABASE_SSL === "require" ? { ssl: { rejectUnauthorized: true } } : {})
     });
     try {
+      await pool.query("DELETE FROM nexora_private_rooms WHERE id = $1", [roomId]);
       await pool.query("DELETE FROM nexora_accounts WHERE username = $1", [username]);
     } catch (error) {
       if (error?.code !== "42P01") throw error;

@@ -11,7 +11,8 @@ export function attachRoomSocket({
   pendingDisconnects = new Map(),
   disconnectGraceMs = 45_000,
   scheduleTimeout = setTimeout,
-  cancelTimeout = clearTimeout
+  cancelTimeout = clearTimeout,
+  persistRooms = async () => {}
 }) {
   const playerId = player.id;
   const pendingDisconnect = pendingDisconnects.get(playerId);
@@ -57,12 +58,13 @@ export function attachRoomSocket({
   if (!previousSocketId && !resumedAfterDisconnect) socket.to(player.roomId).emit("player:joined", player);
   broadcastState(player.roomId);
 
-  socket.on("room:create", payload => {
+  socket.on("room:create", async payload => {
     try {
       const result = world.createPrivateRoom(playerId, {
         name: payload?.name,
         maxPlayers: payload?.maxPlayers
       });
+      await persistRooms();
       notifyDeparture(result);
       socket.join(result.player.roomId);
       socket.emit("room:created", { ...result.room, code: result.code });
@@ -71,9 +73,10 @@ export function attachRoomSocket({
     } catch (error) { sendError(error); }
   });
 
-  socket.on("room:join", payload => {
+  socket.on("room:join", async payload => {
     try {
       const result = world.joinPrivateRoom(playerId, payload?.code);
+      if (result.previousRoomId !== result.player.roomId) await persistRooms();
       notifyDeparture(result);
       socket.join(result.player.roomId);
       if (result.previousRoomId !== result.player.roomId) {
@@ -85,9 +88,10 @@ export function attachRoomSocket({
     } catch (error) { sendError(error); }
   });
 
-  socket.on("room:leave", () => {
+  socket.on("room:leave", async () => {
     try {
       const result = world.leaveRoom(playerId);
+      if (result.previousRoomId !== DEFAULT_ROOM_ID) await persistRooms();
       notifyDeparture(result);
       socket.join(DEFAULT_ROOM_ID);
       if (result.previousRoomId !== DEFAULT_ROOM_ID) {
@@ -140,13 +144,19 @@ export function attachRoomSocket({
 
     // Keep room membership briefly so mobile network handoffs do not eject players
     // or transfer room ownership during a short connectivity interruption.
-    const timer = scheduleTimeout(() => {
+    const timer = scheduleTimeout(async () => {
       if (pendingDisconnects.get(playerId) !== timer) return;
       pendingDisconnects.delete(playerId);
       if (activeSockets.has(playerId)) return;
 
       const removed = world.removePlayer(playerId);
       if (!removed) return;
+      try {
+        await persistRooms();
+      } catch (error) {
+        sendError(error);
+        return;
+      }
       io.to(removed.previousRoomId).emit("player:left", { id: playerId });
       if (removed.previousRoomHostId) {
         io.to(removed.previousRoomId).emit("room:host_changed", { hostId: removed.previousRoomHostId });
