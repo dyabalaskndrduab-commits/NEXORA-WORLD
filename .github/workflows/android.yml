@@ -4,7 +4,7 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main", "automation/open-city-expansion-20261121", "automation/android-social-client-20261126", "automation/postgres-account-persistence-20261127" ]
+    branches: [ "main", "automation/open-city-expansion-20261121", "automation/android-social-client-20261126", "automation/postgres-account-persistence-20261127", "automation/mobile-reconnect-grace-20261128" ]
   workflow_dispatch:
 
 jobs:
@@ -45,6 +45,7 @@ jobs:
           node --check src/server.js
           node --check src/account-store.js
           node --check src/migrate.js
+          node --check src/room-store.js
       - name: Set up Python for avatar asset
         uses: actions/setup-python@v5
         with:
