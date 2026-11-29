@@ -51,7 +51,7 @@ test("PostgreSQL accounts and private-room reservations survive a backend proces
     const health = await fetch(`${baseUrl}/health`).then(response => response.json());
     assert.equal(health.accountStorage, "postgres");
     assert.equal(health.roomStorage, "postgres");
-    assert.equal(health.privateRoomReservations, 0);
+    assert.equal(health.privateRoomCount, 0);
     const registration = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password })
@@ -72,7 +72,7 @@ test("PostgreSQL accounts and private-room reservations survive a backend proces
     await stopServer();
     await startServer();
     const restartedHealth = await fetch(`${baseUrl}/health`).then(response => response.json());
-    assert.equal(restartedHealth.privateRoomReservations, 1);
+    assert.equal(restartedHealth.privateRoomCount, 1);
     const login = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ username, password })
