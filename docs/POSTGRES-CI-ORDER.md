@@ -1,12 +1,12 @@
 # PostgreSQL CI execution order
 
-The database migration must run before the full backend test command because the PostgreSQL restart test is intentionally enabled whenever DATABASE_URL is present.
+The database migrations must run before the PostgreSQL persistence integration test. The migration runner applies every pending `NNN_*.sql` file in ascending order.
 
 CI therefore performs:
 1. npm install
-2. npm run migrate
-3. npm test (unit tests only)
-4. npm run test:integration (PostgreSQL restart/persistence test)
+2. npm run migrate (accounts, then private-room tables)
+3. npm test (database-independent unit tests)
+4. npm run test:integration (account + private-room persistence across a backend restart)
 5. Android unit tests and debug APK build
 
-This keeps local unit tests independent of a database while ensuring the hosted PostgreSQL integration test runs against a migrated schema.
+This keeps local unit tests independent of a database while ensuring the hosted PostgreSQL integration test runs against the complete migrated schema.
