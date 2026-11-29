@@ -10,7 +10,7 @@
 
 Without `DATABASE_URL`, local development uses in-memory account and room stores. Data created in this mode disappears when the process restarts. This mode is intentionally unavailable in production.
 
-Health endpoint: `GET /health`. It reports account storage, room storage, and the number of persisted private-room reservations. A room-persistence write failure changes health to HTTP 503 and rejects new game connections until the backend is restarted after the database recovers.
+Health endpoint: `GET /health`. It reports account storage, room storage, and the number of persisted private rooms. A room-persistence write failure changes health to HTTP 503 and rejects new game connections until the backend is restarted after the database recovers.
 
 ## PostgreSQL setup
 
