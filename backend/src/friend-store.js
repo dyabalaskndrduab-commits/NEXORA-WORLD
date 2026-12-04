@@ -9,7 +9,10 @@ export class FriendRequestConflictError extends Error {
 export class MemoryFriendStore {
   constructor(accounts = []) {
     this.kind = "memory";
-    this.accounts = new Map(accounts.map(account => [String(account.username).toLowerCase(), account]));
+    this.accountStore = accounts?.byUsername instanceof Map ? accounts : null;
+    this.accounts = this.accountStore
+      ? this.accountStore.byUsername
+      : new Map(accounts.map(account => [String(account.username).toLowerCase(), account]));
     this.requests = new Map();
   }
 
@@ -143,7 +146,7 @@ export function createFriendStore(accountStore) {
     return new PostgresFriendStore(accountStore.pool);
   }
   if (accountStore?.kind === "memory") {
-    return new MemoryFriendStore([...accountStore.byUsername.values()]);
+    return new MemoryFriendStore(accountStore);
   }
   throw new Error("Friend storage requires the configured account store.");
 }
