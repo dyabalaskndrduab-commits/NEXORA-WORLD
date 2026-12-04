@@ -2,9 +2,9 @@ name: Android debug APK
 
 on:
   push:
-    branches: [ "main", "automation/persistent-private-rooms-20261129" ]
+    branches: [ "main", "automation/persistent-private-rooms-20261129", "automation/friend-requests-20261204" ]
   pull_request:
-    branches: [ "main", "automation/open-city-expansion-20261121", "automation/android-social-client-20261126", "automation/postgres-account-persistence-20261127", "automation/mobile-reconnect-grace-20261128" ]
+    branches: [ "main", "automation/open-city-expansion-20261121", "automation/android-social-client-20261126", "automation/postgres-account-persistence-20261127", "automation/mobile-reconnect-grace-20261128", "automation/persistent-private-rooms-20261129" ]
   workflow_dispatch:
 
 jobs:
@@ -46,6 +46,7 @@ jobs:
           node --check src/account-store.js
           node --check src/migrate.js
           node --check src/room-store.js
+          node --check src/friend-store.js
       - name: Set up Python for avatar asset
         uses: actions/setup-python@v5
         with:

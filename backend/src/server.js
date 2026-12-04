@@ -9,6 +9,7 @@ import { RoomManager } from "./room-manager.js";
 import { attachRoomSocket } from "./socket-rooms.js";
 import { createAccountStore, DuplicateUsernameError } from "./account-store.js";
 import { createRoomStore } from "./room-store.js";
+import { createFriendStore } from "./friend-store.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const JWT_SECRET = process.env.JWT_SECRET || "development-only-change-me-please-rotate-32";
@@ -34,6 +35,7 @@ try {
   await Promise.allSettled([accountStore.close(), roomStore?.close?.()]);
   throw error;
 }
+const friendStore = createFriendStore(accountStore);
 const online = new Map();
 const activeSockets = new Map();
 const pendingDisconnects = new Map();
@@ -78,6 +80,21 @@ function authRateLimit(req, res, next) {
   bucket.count += 1;
   next();
 }
+
+function requireAuth(req, res, next) {
+  const header = String(req.headers.authorization || "");
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (!match) return res.status(401).json({ error: "Authentication required." });
+  try {
+    const user = jwt.verify(match[1], JWT_SECRET);
+    if (!user?.sub || !user?.username) return res.status(401).json({ error: "Invalid account identity." });
+    req.user = user;
+    return next();
+  } catch {
+    return res.status(401).json({ error: "Invalid or expired token." });
+  }
+}
+
 const issueToken = user => jwt.sign(
   { sub: user.id, username: user.username }, JWT_SECRET, { expiresIn: "7d" }
 );
@@ -86,7 +103,7 @@ app.get("/health", (_req, res) => {
   return res.status(healthy ? 200 : 503).json({
     ok: healthy, service: "nexora-world", online: world.players.size,
     activeRooms: world.rooms.size, privateRoomCount: world.listPrivateRoomsForPersistence().length,
-    accountStorage: accountStore.kind, roomStorage: roomStore.kind
+    accountStorage: accountStore.kind, roomStorage: roomStore.kind, friendStorage: friendStore.kind
   });
 });
 
@@ -134,6 +151,51 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
   }
 });
 
+app.get("/api/friends", requireAuth, async (req, res) => {
+  try {
+    return res.json(await friendStore.listFor(String(req.user.sub)));
+  } catch (error) {
+    console.error("Friend list failed:", error);
+    return res.status(503).json({ error: "Friend service is temporarily unavailable." });
+  }
+});
+
+app.post("/api/friends/requests", requireAuth, async (req, res) => {
+  const username = String(req.body?.username || "").trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    return res.status(400).json({ error: "Enter a valid username." });
+  }
+  try {
+    const result = await friendStore.requestFriend(String(req.user.sub), username, crypto.randomUUID());
+    if (result.kind === "not_found") return res.status(404).json({ error: "Player not found." });
+    if (result.kind === "self") return res.status(400).json({ error: "You cannot add yourself." });
+    if (result.kind === "conflict") return res.status(409).json({ error: "A pending request or friendship already exists." });
+    return res.status(201).json({ request: result.request });
+  } catch (error) {
+    console.error("Friend request failed:", error);
+    return res.status(503).json({ error: "Friend service is temporarily unavailable." });
+  }
+});
+
+app.post("/api/friends/requests/:id/respond", requireAuth, async (req, res) => {
+  const requestId = String(req.params.id || "");
+  const action = String(req.body?.action || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) {
+    return res.status(400).json({ error: "Invalid request id." });
+  }
+  if (!["accepted", "declined"].includes(action)) {
+    return res.status(400).json({ error: "Action must be accepted or declined." });
+  }
+  try {
+    const request = await friendStore.respond(requestId, String(req.user.sub), action);
+    if (!request) return res.status(404).json({ error: "Pending request not found." });
+    return res.json({ request });
+  } catch (error) {
+    console.error("Friend request response failed:", error);
+    return res.status(503).json({ error: "Friend service is temporarily unavailable." });
+  }
+});
+
 io.use((socket, next) => {
   if (!roomPersistenceHealthy) return next(new Error("Room service temporarily unavailable"));
   try {
@@ -149,7 +211,7 @@ io.on("connection", socket => {
   attachRoomSocket({ io, socket, world, player, activeSockets, online, pendingDisconnects, disconnectGraceMs, persistRooms: persistRoomState });
 });
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`NEXORA backend listening on ${PORT} (account storage: ${accountStore.kind})`);
+  console.log(`NEXORA backend listening on ${PORT} (account storage: ${accountStore.kind}, friends: ${friendStore.kind})`);
 });
 async function shutdown(signal) {
   console.log(`Received ${signal}; closing NEXORA backend.`);
