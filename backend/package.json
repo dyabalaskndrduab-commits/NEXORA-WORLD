@@ -8,7 +8,7 @@
     "dev": "node --watch src/server.js",
     "test": "node --test test/account-store.test.js test/friend-store.test.js test/room-store.test.js test/room-manager.test.js test/socket-rooms.test.js",
     "migrate": "node src/migrate.js",
-    "test:integration": "node --test test/postgres.integration.test.js"
+    "test:integration": "node --test test/postgres.integration.test.js test/friends.integration.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
