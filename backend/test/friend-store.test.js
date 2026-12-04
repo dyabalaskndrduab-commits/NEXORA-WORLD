@@ -48,3 +48,11 @@ test("declined requests can be sent again, accepted requests cannot", async () =
   await store.respond("request-2", "b", "accepted");
   assert.equal((await store.requestFriend("b", "alice", "request-3")).kind, "conflict");
 });
+
+test("memory friend store sees accounts registered after server startup", async () => {
+  const accountStore = { kind: "memory", byUsername: new Map() };
+  const store = new (await import("../src/friend-store.js")).MemoryFriendStore(accountStore);
+  accountStore.byUsername.set("alice", { id: "a", username: "alice" });
+  accountStore.byUsername.set("bob", { id: "b", username: "bob" });
+  assert.equal((await store.requestFriend("a", "bob", "live-account")).kind, "created");
+});
