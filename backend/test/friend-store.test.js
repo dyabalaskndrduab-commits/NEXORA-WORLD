@@ -56,3 +56,19 @@ test("memory friend store sees accounts registered after server startup", async 
   accountStore.byUsername.set("bob", { id: "b", username: "bob" });
   assert.equal((await store.requestFriend("a", "bob", "live-account")).kind, "created");
 });
+
+
+test("memory request list matches the PostgreSQL API response shape", async () => {
+  const store = new MemoryFriendStore(accounts);
+  await store.requestFriend("a", "bob", "shape-1");
+  const inbox = await store.listFor("b");
+  const outbox = await store.listFor("a");
+  assert.deepEqual(
+    { id: inbox.incoming[0].id, accountId: inbox.incoming[0].accountId, username: inbox.incoming[0].username },
+    { id: "shape-1", accountId: "a", username: "alice" }
+  );
+  assert.deepEqual(
+    { id: outbox.outgoing[0].id, accountId: outbox.outgoing[0].accountId, username: outbox.outgoing[0].username },
+    { id: "shape-1", accountId: "b", username: "bob" }
+  );
+});
