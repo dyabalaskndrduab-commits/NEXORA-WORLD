@@ -55,9 +55,15 @@ export class MemoryFriendStore {
         const friendId = request.requesterId === id ? request.addresseeId : request.requesterId;
         accepted.push({ id: friendId, username: this.usernameFor(friendId) });
       } else if (request.status === "pending" && request.addresseeId === id) {
-        incoming.push({ ...request });
+        incoming.push({
+          id: request.id, accountId: request.requesterId,
+          username: request.requesterUsername, createdAt: request.createdAt
+        });
       } else if (request.status === "pending" && request.requesterId === id) {
-        outgoing.push({ ...request });
+        outgoing.push({
+          id: request.id, accountId: request.addresseeId,
+          username: request.addresseeUsername, createdAt: request.createdAt
+        });
       }
     }
     return { friends: accepted, incoming, outgoing };
