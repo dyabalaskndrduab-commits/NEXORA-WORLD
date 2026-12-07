@@ -4,7 +4,7 @@
         android:allowBackup="true"
         android:label="NEXORA WORLD"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:screenOrientation="landscape"
