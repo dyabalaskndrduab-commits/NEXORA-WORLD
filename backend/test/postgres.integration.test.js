@@ -10,7 +10,8 @@ test("PostgreSQL accounts and private-room reservations survive a backend proces
   const username = `nexora_${randomBytes(5).toString("hex")}`;
   const password = "nexora-test-password-2026";
   const jwtSecret = "ci-only-secret-with-more-than-thirty-two-characters";
-  const inviteCode = `ROOM${randomBytes(2).toString("hex").toUpperCase()}`;
+  const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const inviteCode = "ROOM" + Array.from(randomBytes(4), byte => inviteAlphabet[byte % inviteAlphabet.length]).join("");
   const roomId = `private-${inviteCode}`;
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
