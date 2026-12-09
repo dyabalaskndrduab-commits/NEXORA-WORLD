@@ -2,7 +2,7 @@ name: Android debug APK
 
 on:
   push:
-    branches: [ "main", "automation/persistent-private-rooms-20261129", "automation/friend-requests-20261204", "automation/android-friends-https-20261207" ]
+    branches: [ "main", "automation/persistent-private-rooms-20261129", "automation/friend-requests-20261204", "automation/android-friends-https-20261207", "automation/android-friends-panel-20261209" ]
   pull_request:
     branches: [ "main", "automation/open-city-expansion-20261121", "automation/android-social-client-20261126", "automation/postgres-account-persistence-20261127", "automation/mobile-reconnect-grace-20261128", "automation/persistent-private-rooms-20261129", "automation/friend-requests-20261204" ]
   workflow_dispatch:
