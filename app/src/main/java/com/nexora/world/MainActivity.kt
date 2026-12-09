@@ -94,6 +94,11 @@ class MainActivity : Activity(), NexoraRealtimeClient.Listener {
             actionButton("مغادرة") { realtime?.leaveRoom() ?: offlineNotice() },
             actionButton("محادثة") { showChatDialog() }
         ))
+        panel.addView(buttonRow(
+            NexoraFriendsUi.createButton(this, { serverUrl }) {
+                NexoraSessionStore.loadToken(this)
+            }
+        ))
         return panel
     }
 
