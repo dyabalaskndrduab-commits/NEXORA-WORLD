@@ -32,6 +32,7 @@ object NexoraFriendsUi {
         }
 
         val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(18, 8, 18, 8) }
+        val status = TextView(activity).apply { textSize = 12f; setPadding(4, 6, 4, 6) }
         val dialog = AlertDialog.Builder(activity)
             .setTitle("أصدقاء NEXORA")
             .setView(ScrollView(activity).apply { addView(content) })
@@ -45,6 +46,8 @@ object NexoraFriendsUi {
         fun render(snapshot: NexoraFriendsSnapshot) {
             if (activity.isFinishing) return
             content.removeAllViews()
+            status.text = "تم تحديث القائمة"
+            content.addView(status)
             content.addView(section(activity, "الأصدقاء (" + snapshot.friends.size + ")"))
             if (snapshot.friends.isEmpty()) content.addView(line(activity, "لم تضف أصدقاء بعد"))
             snapshot.friends.forEach { content.addView(line(activity, "●  " + it.username)) }
@@ -75,9 +78,14 @@ object NexoraFriendsUi {
         }
 
         reload = {
-            perform(activity, { NexoraFriendsApi.list(serverUrl(), accessToken) }) { result ->
+            status.text = "جارٍ تحميل الأصدقاء والطلبات..."
+            if (content.indexOfChild(status) < 0) content.addView(status, 0)
+            perform(activity, { NexoraFriendsApi.list(serverUrl(), accessToken) }, { result ->
                 if (result is NexoraFriendsSnapshot) render(result)
-            }
+            }, { error ->
+                status.text = error.localizedMessage ?: "تعذر تحميل قائمة الأصدقاء"
+                if (content.indexOfChild(status) < 0) content.addView(status, 0)
+            })
         }
 
         dialog.setOnShowListener {
@@ -101,16 +109,23 @@ object NexoraFriendsUi {
         reload()
     }
 
-    private fun perform(activity: Activity, operation: () -> Any?, onSuccess: (Any?) -> Unit) {
+    private fun perform(
+        activity: Activity,
+        operation: () -> Any?,
+        onSuccess: (Any?) -> Unit,
+        onError: ((Exception) -> Unit)? = null
+    ) {
         Thread {
             try {
                 val result = operation()
                 activity.runOnUiThread { if (!activity.isFinishing) onSuccess(result) }
             } catch (error: Exception) {
                 activity.runOnUiThread {
-                    if (!activity.isFinishing) Toast.makeText(
-                        activity, error.localizedMessage ?: "تعذر تنفيذ طلب الأصدقاء", Toast.LENGTH_LONG
-                    ).show()
+                    if (!activity.isFinishing) {
+                        if (onError != null) onError(error) else Toast.makeText(
+                            activity, error.localizedMessage ?: "تعذر تنفيذ طلب الأصدقاء", Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }.start()
