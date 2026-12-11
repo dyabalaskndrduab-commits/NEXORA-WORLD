@@ -80,12 +80,12 @@ object NexoraFriendsUi {
         reload = {
             status.text = "جارٍ تحميل الأصدقاء والطلبات..."
             if (content.indexOfChild(status) < 0) content.addView(status, 0)
-            perform(activity, { NexoraFriendsApi.list(serverUrl(), accessToken) }, { result ->
-                if (result is NexoraFriendsSnapshot) render(result)
-            }, { error ->
+            perform(activity, { NexoraFriendsApi.list(serverUrl(), accessToken) }, onError = { error ->
                 status.text = error.localizedMessage ?: "تعذر تحميل قائمة الأصدقاء"
                 if (content.indexOfChild(status) < 0) content.addView(status, 0)
-            })
+            }) { result ->
+                if (result is NexoraFriendsSnapshot) render(result)
+            }
         }
 
         dialog.setOnShowListener {
@@ -112,8 +112,8 @@ object NexoraFriendsUi {
     private fun perform(
         activity: Activity,
         operation: () -> Any?,
-        onSuccess: (Any?) -> Unit,
-        onError: ((Exception) -> Unit)? = null
+        onError: ((Exception) -> Unit)? = null,
+        onSuccess: (Any?) -> Unit
     ) {
         Thread {
             try {
