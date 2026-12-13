@@ -10,6 +10,7 @@ import { attachRoomSocket } from "./socket-rooms.js";
 import { createAccountStore, DuplicateUsernameError } from "./account-store.js";
 import { createRoomStore } from "./room-store.js";
 import { createFriendStore } from "./friend-store.js";
+import { createProfileStore } from "./profile-store.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const JWT_SECRET = process.env.JWT_SECRET || "development-only-change-me-please-rotate-32";
@@ -36,6 +37,7 @@ try {
   throw error;
 }
 const friendStore = createFriendStore(accountStore);
+const profileStore = createProfileStore(accountStore);
 const online = new Map();
 const activeSockets = new Map();
 const pendingDisconnects = new Map();
@@ -148,6 +150,61 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
   } catch (error) {
     console.error("Account login failed:", error);
     return res.status(503).json({ error: "Account service is temporarily unavailable." });
+  }
+});
+
+app.get("/api/profile/me", requireAuth, async (req, res) => {
+  try {
+    return res.json({ profile: await profileStore.getByAccountId(String(req.user.sub)) });
+  } catch (error) {
+    console.error("Own profile lookup failed:", error);
+    return res.status(503).json({ error: "Profile service is temporarily unavailable." });
+  }
+});
+
+app.get("/api/profiles/:username", requireAuth, async (req, res) => {
+  const username = String(req.params.username || "").trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) return res.status(400).json({ error: "Invalid username." });
+  try {
+    const profile = await profileStore.getByUsername(username);
+    if (!profile) return res.status(404).json({ error: "Player not found." });
+    return res.json({ profile });
+  } catch (error) {
+    console.error("Public profile lookup failed:", error);
+    return res.status(503).json({ error: "Profile service is temporarily unavailable." });
+  }
+});
+
+app.patch("/api/profile/me", requireAuth, async (req, res) => {
+  const body = req.body || {};
+  const allowed = new Set(["displayName", "bio", "avatarKey"]);
+  if (Object.keys(body).some(key => !allowed.has(key)) || Object.keys(body).length === 0) {
+    return res.status(400).json({ error: "Only displayName, bio and avatarKey can be updated." });
+  }
+  const patch = {};
+  if (Object.hasOwn(body, "displayName")) {
+    if (typeof body.displayName !== "string" || body.displayName.trim().length < 2 || body.displayName.trim().length > 24) {
+      return res.status(400).json({ error: "Display name must contain 2-24 characters." });
+    }
+    patch.displayName = body.displayName.trim();
+  }
+  if (Object.hasOwn(body, "bio")) {
+    if (typeof body.bio !== "string" || body.bio.length > 160) {
+      return res.status(400).json({ error: "Bio must be text up to 160 characters." });
+    }
+    patch.bio = body.bio.trim();
+  }
+  if (Object.hasOwn(body, "avatarKey")) {
+    if (body.avatarKey !== null && (typeof body.avatarKey !== "string" || !/^[a-z0-9_-]{1,48}$/i.test(body.avatarKey))) {
+      return res.status(400).json({ error: "Invalid avatar key." });
+    }
+    patch.avatarKey = body.avatarKey;
+  }
+  try {
+    return res.json({ profile: await profileStore.update(String(req.user.sub), patch) });
+  } catch (error) {
+    console.error("Profile update failed:", error);
+    return res.status(503).json({ error: "Profile service is temporarily unavailable." });
   }
 });
 
