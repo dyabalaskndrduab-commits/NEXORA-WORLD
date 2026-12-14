@@ -63,17 +63,23 @@ export class PostgresProfileStore {
     return result.rows[0] ?? null;
   }
   async update(id, patch) {
-    const current = await this.getByAccountId(id);
-    if (!current) return null;
-    const merged = { displayName: patch.displayName ?? current.displayName, bio: patch.bio ?? current.bio,
-      avatarKey: Object.hasOwn(patch, "avatarKey") ? patch.avatarKey : current.avatarKey };
-    await this.pool.query(
+    const hasDisplayName = Object.hasOwn(patch, "displayName");
+    const hasBio = Object.hasOwn(patch, "bio");
+    const hasAvatarKey = Object.hasOwn(patch, "avatarKey");
+    const result = await this.pool.query(
       `INSERT INTO nexora_player_profiles (account_id, display_name, bio, avatar_key)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (account_id) DO UPDATE SET display_name = EXCLUDED.display_name,
-         bio = EXCLUDED.bio, avatar_key = EXCLUDED.avatar_key, updated_at = NOW()`,
-      [String(id), merged.displayName, merged.bio, merged.avatarKey]
+       SELECT a.id, COALESCE($2, a.username), COALESCE($3, ''), $4
+       FROM nexora_accounts a WHERE a.id = $1
+       ON CONFLICT (account_id) DO UPDATE SET
+         display_name = CASE WHEN $5 THEN EXCLUDED.display_name ELSE nexora_player_profiles.display_name END,
+         bio = CASE WHEN $6 THEN EXCLUDED.bio ELSE nexora_player_profiles.bio END,
+         avatar_key = CASE WHEN $7 THEN EXCLUDED.avatar_key ELSE nexora_player_profiles.avatar_key END,
+         updated_at = NOW()
+       RETURNING account_id`,
+      [String(id), patch.displayName ?? null, patch.bio ?? null,
+        hasAvatarKey ? patch.avatarKey : null, hasDisplayName, hasBio, hasAvatarKey]
     );
+    if (result.rowCount === 0) return null;
     return this.getByAccountId(id);
   }
 }
