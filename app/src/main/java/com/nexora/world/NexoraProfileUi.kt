@@ -44,11 +44,23 @@ object NexoraProfileUi {
   form.addView(bio,ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT)
   AlertDialog.Builder(activity).setTitle("تعديل الملف الشخصي").setView(form)
    .setPositiveButton("حفظ"){_,_->
+    // Read Android views on the UI thread before starting background work.
+    val displayName=name.text.toString()
+    val biography=bio.text.toString()
     Thread {
      try {
-      NexoraProfileApi.update(url(),token,name.text.toString(),bio.text.toString())
-      activity.runOnUiThread{Toast.makeText(activity,"تم حفظ الملف الشخصي",Toast.LENGTH_SHORT).show();load(activity,url,{token})}
-     } catch(e:Exception){activity.runOnUiThread{Toast.makeText(activity,e.localizedMessage?:"تعذر حفظ التعديلات",Toast.LENGTH_LONG).show()}}
+      NexoraProfileApi.update(url(),token,displayName,biography)
+      activity.runOnUiThread{
+       if(!activity.isFinishing){
+        Toast.makeText(activity,"تم حفظ الملف الشخصي",Toast.LENGTH_SHORT).show()
+        load(activity,url,{token})
+       }
+      }
+     } catch(e:Exception){
+      activity.runOnUiThread{
+       if(!activity.isFinishing) Toast.makeText(activity,e.localizedMessage?:"تعذر حفظ التعديلات",Toast.LENGTH_LONG).show()
+      }
+     }
     }.start()
    }.setNegativeButton("إلغاء",null).show()
  }
