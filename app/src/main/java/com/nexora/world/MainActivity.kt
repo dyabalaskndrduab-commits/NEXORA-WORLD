@@ -97,6 +97,9 @@ class MainActivity : Activity(), NexoraRealtimeClient.Listener {
         panel.addView(buttonRow(
             NexoraFriendsUi.createButton(this, { serverUrl }) {
                 NexoraSessionStore.loadToken(this)
+            },
+            NexoraProfileUi.createButton(this, { serverUrl }) {
+                NexoraSessionStore.loadToken(this)
             }
         ))
         return panel
