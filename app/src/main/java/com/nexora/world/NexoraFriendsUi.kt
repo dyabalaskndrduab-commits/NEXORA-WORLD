@@ -50,13 +50,19 @@ object NexoraFriendsUi {
             content.addView(status)
             content.addView(section(activity, "الأصدقاء (" + snapshot.friends.size + ")"))
             if (snapshot.friends.isEmpty()) content.addView(line(activity, "لم تضف أصدقاء بعد"))
-            snapshot.friends.forEach { content.addView(line(activity, "●  " + it.username)) }
+            snapshot.friends.forEach { friend ->
+                content.addView(profileRow(activity, friend.username) {
+                    openProfile(activity, serverUrl, accessToken, friend.username)
+                })
+            }
 
             content.addView(section(activity, "الطلبات الواردة (" + snapshot.incoming.size + ")"))
             if (snapshot.incoming.isEmpty()) content.addView(line(activity, "لا توجد طلبات واردة"))
             snapshot.incoming.forEach { request ->
                 val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-                row.addView(line(activity, request.username), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(profileRow(activity, request.username) {
+                    openProfile(activity, serverUrl, accessToken, request.username)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(Button(activity).apply {
                     text = "قبول"
                     setOnClickListener {
@@ -74,7 +80,11 @@ object NexoraFriendsUi {
 
             content.addView(section(activity, "الطلبات المرسلة (" + snapshot.outgoing.size + ")"))
             if (snapshot.outgoing.isEmpty()) content.addView(line(activity, "لا توجد طلبات معلقة"))
-            snapshot.outgoing.forEach { content.addView(line(activity, "◷  " + it.username)) }
+            snapshot.outgoing.forEach { request ->
+                content.addView(profileRow(activity, request.username) {
+                    openProfile(activity, serverUrl, accessToken, request.username)
+                })
+            }
         }
 
         reload = {
@@ -108,6 +118,45 @@ object NexoraFriendsUi {
         dialog.show()
         reload()
     }
+
+    private fun openProfile(activity: Activity, serverUrl: () -> String, token: String, username: String) {
+        Toast.makeText(activity, "جارٍ تحميل ملف @$username", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val profile = NexoraProfileApi.byUsername(serverUrl(), token, username)
+                activity.runOnUiThread {
+                    if (activity.isFinishing) return@runOnUiThread
+                    val details = buildString {
+                        append("الاسم الظاهر: ").append(profile.displayName)
+                        append("\n\nاسم الحساب: @").append(profile.username)
+                        append("\n\nالنبذة: ").append(profile.bio.ifBlank { "لم يضف نبذة بعد" })
+                        append("\n\nمظهر الشخصية: ").append(profile.avatarKey ?: "الافتراضي")
+                    }
+                    AlertDialog.Builder(activity)
+                        .setTitle("ملف اللاعب")
+                        .setMessage(details)
+                        .setPositiveButton("حسناً", null)
+                        .show()
+                }
+            } catch (error: Exception) {
+                activity.runOnUiThread {
+                    if (!activity.isFinishing) Toast.makeText(
+                        activity, error.localizedMessage ?: "تعذر تحميل ملف اللاعب", Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun profileRow(activity: Activity, username: String, onClick: () -> Unit) =
+        TextView(activity).apply {
+            text = "●  $username   ›"
+            textSize = 14f
+            setPadding(8, 10, 8, 10)
+            setTextColor(0xFF172B40.toInt())
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
 
     private fun perform(
         activity: Activity,
