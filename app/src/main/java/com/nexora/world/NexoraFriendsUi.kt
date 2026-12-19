@@ -80,7 +80,11 @@ object NexoraFriendsUi {
 
             content.addView(section(activity, "الطلبات المرسلة (" + snapshot.outgoing.size + ")"))
             if (snapshot.outgoing.isEmpty()) content.addView(line(activity, "لا توجد طلبات معلقة"))
-            snapshot.outgoing.forEach { content.addView(line(activity, "◷  " + it.username)) }
+            snapshot.outgoing.forEach { request ->
+                content.addView(profileRow(activity, request.username) {
+                    openProfile(activity, serverUrl, accessToken, request.username)
+                })
+            }
         }
 
         reload = {
