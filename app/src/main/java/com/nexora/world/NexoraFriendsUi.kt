@@ -126,15 +126,30 @@ object NexoraFriendsUi {
                 val profile = NexoraProfileApi.byUsername(serverUrl(), token, username)
                 activity.runOnUiThread {
                     if (activity.isFinishing) return@runOnUiThread
-                    val details = buildString {
-                        append("الاسم الظاهر: ").append(profile.displayName)
-                        append("\n\nاسم الحساب: @").append(profile.username)
-                        append("\n\nالنبذة: ").append(profile.bio.ifBlank { "لم يضف نبذة بعد" })
-                        append("\n\nمظهر الشخصية: ").append(profile.avatarKey ?: "الافتراضي")
+                    val details = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(22, 12, 22, 8)
+                        addView(NexoraAvatarPreview(activity), LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, (220 * activity.resources.displayMetrics.density).toInt()
+                        ))
+                        addView(TextView(activity).apply {
+                            text = "الاسم الظاهر: " + profile.displayName + "  (@" + profile.username + ")"
+                            textSize = 16f
+                            setPadding(0, 10, 0, 6)
+                        })
+                        addView(TextView(activity).apply {
+                            text = "النبذة: " + profile.bio.ifBlank { "لم يضف نبذة بعد" }
+                            textSize = 14f
+                            setPadding(0, 6, 0, 6)
+                        })
+                        addView(TextView(activity).apply {
+                            text = "مظهر الشخصية: " + (profile.avatarKey ?: "الافتراضي")
+                            textSize = 12f
+                        })
                     }
                     AlertDialog.Builder(activity)
                         .setTitle("ملف اللاعب")
-                        .setMessage(details)
+                        .setView(ScrollView(activity).apply { addView(details) })
                         .setPositiveButton("حسناً", null)
                         .show()
                 }
