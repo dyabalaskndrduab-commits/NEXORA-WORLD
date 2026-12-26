@@ -23,6 +23,7 @@ class NexoraAvatarPreview @JvmOverloads constructor(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var lastTouchX = 0f
+    private var downTouchX = 0f
     private var gestureMoved = false
 
     init {
@@ -39,6 +40,7 @@ class NexoraAvatarPreview @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 activePointerId = event.getPointerId(0)
                 lastTouchX = event.x
+                downTouchX = event.x
                 gestureMoved = false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 return true
@@ -53,7 +55,7 @@ class NexoraAvatarPreview @JvmOverloads constructor(
                 val x = event.getX(pointerIndex)
                 val deltaX = x - lastTouchX
                 lastTouchX = x
-                if (kotlin.math.abs(x - event.getDownXForPointer(activePointerId)) > touchSlop) {
+                if (kotlin.math.abs(x - downTouchX) > touchSlop) {
                     gestureMoved = true
                 }
                 if (kotlin.math.abs(deltaX) > 0.5f) {
@@ -149,8 +151,4 @@ class NexoraAvatarPreview @JvmOverloads constructor(
         }
     }
 
-    private fun MotionEvent.getDownXForPointer(pointerId: Int): Float {
-        val index = findPointerIndex(pointerId)
-        return if (index >= 0) getX(index) - (x - getX(index)) else x
-    }
 }
