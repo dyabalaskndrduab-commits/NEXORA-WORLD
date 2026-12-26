@@ -26,6 +26,7 @@ object NexoraProfileUi {
     activity.runOnUiThread {
      if(activity.isFinishing)return@runOnUiThread
      val box=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(22,12,22,8)}
+     box.addView(NexoraAvatarPreview(activity), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 220)))
      box.addView(TextView(activity).apply{text="الاسم: "+p.displayName+" (@"+p.username+")";textSize=16f})
      box.addView(TextView(activity).apply{text="النبذة: "+p.bio.ifBlank{"لم تضف نبذة بعد"};setPadding(0,12,0,12)})
      box.addView(TextView(activity).apply{text="مظهر الشخصية: "+(p.avatarKey?:"الافتراضي")})
@@ -36,6 +37,7 @@ object NexoraProfileUi {
    } catch(e:Exception) { activity.runOnUiThread{if(!activity.isFinishing)status.text=e.localizedMessage?:"تعذر تحميل الملف الشخصي"} }
   }.start()
  }
+ private fun dp(activity: Activity, value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
  private fun edit(activity:Activity,url:()->String,token:String,current:NexoraPlayerProfile) {
   val form=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(22,8,22,0)}
   val name=EditText(activity).apply{hint="الاسم الظاهر";setSingleLine(true);setText(current.displayName)}
