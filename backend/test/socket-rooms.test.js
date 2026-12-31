@@ -96,6 +96,25 @@ test("reconnecting the same account cancels pending removal and preserves its pr
   resumed.disconnect();
 });
 
+test("a cancelled stale disconnect callback cannot remove a reconnected account",async()=>{
+  const fx=fixture();
+  const first=fx.connect("host","socket-old");
+  first.disconnect();
+  const staleTimer=fx.pendingDisconnects.get("host");
+  assert.ok(staleTimer);
+
+  const resumed=fx.connect("host","socket-new");
+  assert.equal(fx.pendingDisconnects.has("host"),false);
+
+  // Simulate a timer callback already queued by the event loop before clearTimeout ran.
+  await staleTimer.callback();
+
+  assert.equal(fx.world.getPlayerSnapshot("host")?.id,"host");
+  assert.equal(fx.world.getRoomSummary("nexora-plaza").playerCount,1);
+  assert.equal(fx.persistCount,0);
+  assert.equal(resumed.last("world:identity").playerId,"host");
+});
+
 test("replacing a live socket does not schedule removal for the replacement",()=>{
   const {world,connect,pendingDisconnects}=fixture();
   const first=connect("host","socket-one");
@@ -106,10 +125,9 @@ test("replacing a live socket does not schedule removal for the replacement",()=
   assert.equal(first.handlers.disconnect instanceof Function,true);
 });
 
-
 test("room creation, joining, leaving and disconnect cleanup are persisted",async()=>{
   const fx=fixture();
-  const {world,connect}=fx;
+  const {connect}=fx;
   const host=connect("host"), guest=connect("guest");
   await host.trigger("room:create",{});
   const room=host.last("room:created");
@@ -119,5 +137,5 @@ test("room creation, joining, leaving and disconnect cleanup are persisted",asyn
   assert.equal(fx.persistCount,3);
   await host.trigger("room:leave");
   assert.equal(fx.persistCount,4);
-  assert.equal(world.getRoomSummary(room.id),null);
+  assert.equal(fx.world.getRoomSummary(room.id),null);
 });
