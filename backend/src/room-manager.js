@@ -28,6 +28,18 @@ function createInviteCode() {
   return [...bytes].map(byte => CODE_ALPHABET[byte & 31]).join("");
 }
 
+function cloneRoomForStorage(room) {
+  return {
+    id: room.id,
+    code: room.code,
+    name: room.name,
+    maxPlayers: room.maxPlayers,
+    hostId: room.hostId,
+    createdAt: room.createdAt,
+    memberIds: [...room.reservedMembers]
+  };
+}
+
 export class RoomManager {
   constructor({ codeGenerator = createInviteCode, clock = Date.now } = {}) {
     this.codeGenerator = codeGenerator;
@@ -35,6 +47,10 @@ export class RoomManager {
     this.players = new Map();
     this.rooms = new Map();
     this.codeIndex = new Map();
+    this.createPublicPlaza();
+  }
+
+  createPublicPlaza() {
     this.rooms.set(DEFAULT_ROOM_ID, {
       id: DEFAULT_ROOM_ID,
       name: "NEXORA Plaza",
@@ -42,8 +58,56 @@ export class RoomManager {
       maxPlayers: 100,
       hostId: null,
       members: new Set(),
+      reservedMembers: new Set(),
       createdAt: this.clock()
     });
+  }
+
+  /** Restore durable private-room definitions before accepting socket connections. */
+  restorePrivateRooms(savedRooms = []) {
+    if (this.players.size > 0) throw new Error("Private rooms must be restored before players connect.");
+    this.rooms.clear();
+    this.codeIndex.clear();
+    this.createPublicPlaza();
+
+    for (const saved of savedRooms) {
+      const id = String(saved?.id ?? "");
+      const code = normalizeCode(saved?.code);
+      const hostId = String(saved?.hostId ?? "");
+      const maxPlayers = Number(saved?.maxPlayers);
+      if (!id.startsWith("private-") || id !== `private-${code}` || !/^[A-Z2-9]{6,10}$/.test(code)) continue;
+      if (!hostId || !Number.isInteger(maxPlayers) || maxPlayers < MIN_PRIVATE_ROOM_SIZE || maxPlayers > MAX_PRIVATE_ROOM_SIZE) continue;
+      if (this.rooms.has(id) || this.codeIndex.has(code)) continue;
+
+      const reservedMembers = new Set((Array.isArray(saved.memberIds) ? saved.memberIds : [])
+        .map(value => String(value ?? "").trim())
+        .filter(Boolean));
+      reservedMembers.add(hostId);
+      if (reservedMembers.size > maxPlayers) continue;
+
+      const room = {
+        id,
+        code,
+        name: cleanText(saved.name, "Private Room", 32),
+        visibility: "private",
+        maxPlayers,
+        hostId,
+        members: new Set(),
+        reservedMembers,
+        createdAt: Number.isFinite(Date.parse(saved.createdAt))
+          ? new Date(saved.createdAt).getTime()
+          : this.clock()
+      };
+      this.rooms.set(id, room);
+      this.codeIndex.set(code, id);
+    }
+    return this.listPrivateRoomsForPersistence().length;
+  }
+
+  listPrivateRoomsForPersistence() {
+    return [...this.rooms.values()]
+      .filter(room => room.visibility === "private")
+      .map(cloneRoomForStorage);
   }
 
   joinWorld(playerId, username) {
@@ -56,18 +120,21 @@ export class RoomManager {
       return this.playerSnapshot(existing);
     }
 
+    const restoredRoom = [...this.rooms.values()].find(room =>
+      room.visibility === "private" && room.reservedMembers.has(id)
+    );
     const now = this.clock();
     const player = {
       id,
       username: cleanText(username, "Explorer", 24),
       x: 0.5,
       y: 0.66,
-      roomId: DEFAULT_ROOM_ID,
+      roomId: restoredRoom?.id ?? DEFAULT_ROOM_ID,
       lastMoveAt: now,
       joinedAt: now
     };
     this.players.set(id, player);
-    this.rooms.get(DEFAULT_ROOM_ID).members.add(id);
+    this.rooms.get(player.roomId).members.add(id);
     return this.playerSnapshot(player);
   }
 
@@ -99,6 +166,7 @@ export class RoomManager {
       maxPlayers: capacity,
       hostId: player.id,
       members: new Set(),
+      reservedMembers: new Set([player.id]),
       createdAt: this.clock()
     };
     this.rooms.set(room.id, room);
@@ -135,12 +203,16 @@ export class RoomManager {
         snapshot: this.getRoomSnapshot(room.id)
       };
     }
-    if (room.members.size >= room.maxPlayers) throw this.error("ROOM_FULL", "الغرفة وصلت إلى الحد الأقصى للاعبين");
+    const alreadyReserved = room.reservedMembers.has(player.id);
+    if (!alreadyReserved && room.reservedMembers.size >= room.maxPlayers) {
+      throw this.error("ROOM_FULL", "الغرفة وصلت إلى الحد الأقصى للاعبين");
+    }
 
     const previousRoomId = player.roomId;
     const detached = this.detach(player);
     player.roomId = room.id;
     room.members.add(player.id);
+    room.reservedMembers.add(player.id);
     return {
       player: this.playerSnapshot(player),
       previousRoomId,
@@ -202,7 +274,9 @@ export class RoomManager {
     const player = this.players.get(String(playerId));
     if (!player) return null;
     const snapshot = this.playerSnapshot(player);
-    const detached = this.detach(player);
+    // A disconnect is not an intentional leave: retain the durable reservation
+    // so the account can return to this room after a process restart.
+    const detached = this.detach(player, { preserveReservation: true });
     this.players.delete(player.id);
     return {
       player: snapshot,
@@ -264,21 +338,33 @@ export class RoomManager {
     return player;
   }
 
-  detach(player) {
+  detach(player, { preserveReservation = false } = {}) {
     const room = this.rooms.get(player.roomId);
     if (!room) return { closed: false, newHostId: null };
     room.members.delete(player.id);
     if (room.visibility !== "private") return { closed: false, newHostId: null };
-    if (room.members.size === 0) {
+
+    if (!preserveReservation) room.reservedMembers.delete(player.id);
+
+    let newHostId = null;
+    if (room.hostId === player.id) {
+      const nextActiveHost = room.members.values().next().value;
+      const nextReservedHost = preserveReservation
+        ? null
+        : room.reservedMembers.values().next().value;
+      const candidate = nextActiveHost || nextReservedHost;
+      if (candidate) {
+        room.hostId = candidate;
+        newHostId = candidate;
+      }
+    }
+
+    if (room.reservedMembers.size === 0) {
       this.rooms.delete(room.id);
       this.codeIndex.delete(room.code);
-      return { closed: true, newHostId: null };
+      return { closed: true, newHostId };
     }
-    if (room.hostId === player.id) {
-      room.hostId = room.members.values().next().value;
-      return { closed: false, newHostId: room.hostId };
-    }
-    return { closed: false, newHostId: null };
+    return { closed: false, newHostId };
   }
 
   error(code, message) {

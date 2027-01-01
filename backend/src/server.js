@@ -8,6 +8,7 @@ import { Server } from "socket.io";
 import { RoomManager } from "./room-manager.js";
 import { attachRoomSocket } from "./socket-rooms.js";
 import { createAccountStore, DuplicateUsernameError } from "./account-store.js";
+import { createRoomStore } from "./room-store.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const JWT_SECRET = process.env.JWT_SECRET || "development-only-change-me-please-rotate-32";
@@ -21,6 +22,18 @@ const origin = allowedOrigins.includes("*") ? "*" : allowedOrigins;
 const io = new Server(server, { cors: { origin } });
 const world = new RoomManager();
 const accountStore = await createAccountStore();
+let roomStore;
+try {
+  roomStore = await createRoomStore();
+  const savedRooms = await roomStore.loadPrivateRooms();
+  const restoredRooms = world.restorePrivateRooms(savedRooms);
+  if (restoredRooms !== savedRooms.length) {
+    throw new Error(`Refusing to start: restored ${restoredRooms} of ${savedRooms.length} persisted private rooms.`);
+  }
+} catch (error) {
+  await Promise.allSettled([accountStore.close(), roomStore?.close?.()]);
+  throw error;
+}
 const online = new Map();
 const activeSockets = new Map();
 const pendingDisconnects = new Map();
@@ -29,6 +42,23 @@ const disconnectGraceMs = Number.isFinite(requestedDisconnectGraceMs)
   ? Math.max(5_000, Math.min(120_000, requestedDisconnectGraceMs))
   : 45_000;
 const authAttempts = new Map();
+let roomPersistenceHealthy = true;
+let roomWriteQueue = Promise.resolve();
+
+async function persistRoomState() {
+  const operation = roomWriteQueue.then(async () => {
+    if (!roomPersistenceHealthy) throw new Error("Room persistence is unavailable; restart the backend after the database recovers.");
+    await roomStore.replacePrivateRooms(world.listPrivateRoomsForPersistence());
+  });
+  roomWriteQueue = operation.catch(error => {
+    if (roomPersistenceHealthy) {
+      roomPersistenceHealthy = false;
+      console.error("Private-room persistence failed; rejecting new game connections:", error);
+      for (const connected of io.sockets.sockets.values()) connected.disconnect(true);
+    }
+  });
+  await operation;
+}
 
 app.use(cors({ origin }));
 app.use(express.json({ limit: "32kb" }));
@@ -51,10 +81,14 @@ function authRateLimit(req, res, next) {
 const issueToken = user => jwt.sign(
   { sub: user.id, username: user.username }, JWT_SECRET, { expiresIn: "7d" }
 );
-app.get("/health", (_req, res) => res.json({
-  ok: true, service: "nexora-world", online: world.players.size,
-  activeRooms: world.rooms.size, accountStorage: accountStore.kind
-}));
+app.get("/health", (_req, res) => {
+  const healthy = roomPersistenceHealthy;
+  return res.status(healthy ? 200 : 503).json({
+    ok: healthy, service: "nexora-world", online: world.players.size,
+    activeRooms: world.rooms.size, privateRoomCount: world.listPrivateRoomsForPersistence().length,
+    accountStorage: accountStore.kind, roomStorage: roomStore.kind
+  });
+});
 
 app.post("/api/auth/register", authRateLimit, async (req, res) => {
   const username = String(req.body?.username || "").trim().toLowerCase();
@@ -101,6 +135,7 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
 });
 
 io.use((socket, next) => {
+  if (!roomPersistenceHealthy) return next(new Error("Room service temporarily unavailable"));
   try {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error("Authentication required"));
@@ -111,7 +146,7 @@ io.use((socket, next) => {
 });
 io.on("connection", socket => {
   const player = world.joinWorld(String(socket.user.sub), socket.user.username);
-  attachRoomSocket({ io, socket, world, player, activeSockets, online, pendingDisconnects, disconnectGraceMs });
+  attachRoomSocket({ io, socket, world, player, activeSockets, online, pendingDisconnects, disconnectGraceMs, persistRooms: persistRoomState });
 });
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`NEXORA backend listening on ${PORT} (account storage: ${accountStore.kind})`);
@@ -119,7 +154,7 @@ server.listen(PORT, "0.0.0.0", () => {
 async function shutdown(signal) {
   console.log(`Received ${signal}; closing NEXORA backend.`);
   io.close();
-  await accountStore.close();
+  await Promise.allSettled([accountStore.close(), roomStore.close()]);
   process.exit(0);
 }
 process.once("SIGINT", () => { void shutdown("SIGINT"); });

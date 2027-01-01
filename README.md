@@ -2,13 +2,13 @@
 
 Android-first 2.5D social virtual-world project built with Kotlin, OpenGL ES and a Node.js/Socket.IO backend.
 
-## Current backend milestone: 0.5.2 — mobile reconnect grace
+## Current backend milestone: 0.5.3 — persistent private rooms
 
 The Android client contains a playable 140 × 140 city district with touch movement, a generated GLB avatar, orbit camera, roads, plaza, towers, retail buildings, parks, landmarks and building collision. The social client includes account registration/login, encrypted token storage, Socket.IO authentication, remote player rendering, room creation/join/leave, public-room listing and room chat.
 
-The backend owns player identity, room membership, invite codes, movement validation and room-scoped chat. The backend persists account records in PostgreSQL and now retains a disconnected player's room membership for a short reconnect grace period (45 seconds by default). A reconnect from the same authenticated account cancels pending removal; after expiry, normal host-transfer/room-cleanup rules run. The Android app remains version 0.5.0; this backend-only update does not require a new Android APK.
+The backend persists account records and private-room definitions, invite codes, host IDs, and account membership reservations in PostgreSQL. When an account reconnects after a backend restart, it is restored to its reserved private room. Short network handoffs still use a 45-second in-memory grace period. Intentional room leave releases the reservation; rooms are deleted only after all reserved members leave. The Android app remains version 0.5.0; this backend-only update does not require a new Android APK.
 
-**Important scope boundary:** only account records are persisted. Active player presence, private-room membership/invite codes and chat history remain transient and are cleared when the server process stops. The reconnect grace is in-memory only. The project is not yet a production-ready live service.
+**Important scope boundary:** online presence, positions, pending reconnect timers and chat history remain transient. The room-state writer currently assumes one active backend instance; horizontal scaling requires shared Socket.IO coordination and distributed concurrency control. Offline room reservations do not yet expire automatically. The project is not yet a production-ready live service.
 
 ## Android build
 
@@ -16,7 +16,7 @@ The backend owns player identity, room membership, invite codes, movement valida
 - JDK 17
 - Gradle 8.9
 - Build locally with `gradle testDebugUnitTest assembleDebug`.
-- GitHub Actions generates the character GLB, runs the database migration, backend and Android tests, builds the debug APK and packages the source project.
+- GitHub Actions generates the character GLB, runs PostgreSQL migrations, backend and Android tests, builds the debug APK and packages the source project.
 
 ## Character asset
 
@@ -26,16 +26,16 @@ The Android scene loads `app/src/main/assets/NEXORA_Character_v1.glb`, generated
 
 See `backend/README.md` and `backend/.env.example`.
 
-- Local development without `DATABASE_URL` uses temporary in-memory accounts.
-- Production requires `DATABASE_URL`, `DATABASE_SSL=require`, a strong `JWT_SECRET`, and the `nexora_accounts` migration.
+- Local development without `DATABASE_URL` uses temporary in-memory accounts and room reservations.
+- Production requires `DATABASE_URL`, `DATABASE_SSL=require`, a strong `JWT_SECRET`, and all pending PostgreSQL migrations.
 - Run `cd backend && npm install && npm test` for unit tests.
-- With PostgreSQL available, run `npm run migrate && npm run test:integration` to verify an account survives a backend process restart.
+- With PostgreSQL available, run `npm run migrate && npm run test:integration` to verify accounts and private-room reservations survive a backend process restart.
 
 No production backend URL or database credentials are committed to this repository. Physical phones need a reachable HTTPS backend URL; `10.0.2.2` is only the Android emulator's host-machine alias.
 
 ## Next milestones
 
-1. Persist room reservations and profile/progression data with an explicit crash-recovery and expiry policy.
+1. Persist profile/progression data and add an explicit expiry/cleanup policy for abandoned private-room reservations.
 2. Deploy PostgreSQL and the backend with secrets configured; verify Android login and two-device room play.
 3. Add friend requests, moderation, reporting, and abuse controls.
 4. Import the supplied GLB with texture handling and a rig/animation workflow.
