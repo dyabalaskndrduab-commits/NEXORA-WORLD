@@ -69,8 +69,6 @@ export class PostgresRoomStore {
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock($1)", [1313165392]);
-      await client.query("DELETE FROM nexora_private_room_members");
-
       const roomIds = normalized.map(room => room.id);
       if (roomIds.length) {
         await client.query(
@@ -107,6 +105,16 @@ export class PostgresRoomStore {
             [accountId, room.id]
           );
         }
+      }
+
+      const accountIds = [...new Set(normalized.flatMap(room => room.memberIds))];
+      if (accountIds.length) {
+        await client.query(
+          "DELETE FROM nexora_private_room_members WHERE NOT (account_id = ANY($1::uuid[]))",
+          [accountIds]
+        );
+      } else {
+        await client.query("DELETE FROM nexora_private_room_members");
       }
 
       await client.query("COMMIT");
