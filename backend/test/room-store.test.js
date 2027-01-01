@@ -63,9 +63,11 @@ test("PostgreSQL room replacement is transactional and stores membership reserva
   assert.equal(sql[0], "BEGIN");
   assert.ok(sql.some(value => value.includes("pg_advisory_xact_lock")));
   assert.ok(sql.some(value => value.includes("INSERT INTO nexora_private_rooms")));
+  assert.equal(sql.some(value => value === "DELETE FROM nexora_private_room_members"), false);
   const membershipUpsert = sql.find(value => value.includes("INSERT INTO nexora_private_room_members"));
   assert.ok(membershipUpsert.includes("IS DISTINCT FROM EXCLUDED.room_id"));
   assert.ok(membershipUpsert.includes("ELSE nexora_private_room_members.joined_at"));
+  assert.ok(sql.some(value => value.includes("DELETE FROM nexora_private_room_members WHERE NOT (account_id = ANY")));
   assert.equal(sql.filter(value => value.includes("INSERT INTO nexora_private_room_members")).length, 2);
   assert.equal(sql.at(-1), "COMMIT");
   assert.equal(pool.released, true);
