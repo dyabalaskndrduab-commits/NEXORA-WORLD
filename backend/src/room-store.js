@@ -100,7 +100,10 @@ export class PostgresRoomStore {
              VALUES ($1, $2)
              ON CONFLICT (account_id) DO UPDATE SET
                room_id = EXCLUDED.room_id,
-               joined_at = NOW()`,
+               joined_at = CASE
+                 WHEN nexora_private_room_members.room_id IS DISTINCT FROM EXCLUDED.room_id THEN NOW()
+                 ELSE nexora_private_room_members.joined_at
+               END`,
             [accountId, room.id]
           );
         }
