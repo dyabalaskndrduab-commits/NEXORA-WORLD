@@ -2,7 +2,7 @@ name: Android debug APK
 
 on:
   push:
-    branches: [ "main", "automation/persistent-private-rooms-20261129" ]
+    branches: [ "main", "automation/persistent-private-rooms-20261129", "automation/room-reservation-timestamp-ci-20270102" ]
   pull_request:
     branches: [ "main", "automation/open-city-expansion-20261121", "automation/android-social-client-20261126", "automation/postgres-account-persistence-20261127", "automation/mobile-reconnect-grace-20261128" ]
   workflow_dispatch:
