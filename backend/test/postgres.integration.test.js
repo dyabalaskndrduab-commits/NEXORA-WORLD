@@ -67,6 +67,44 @@ test("PostgreSQL accounts and private-room reservations survive a backend proces
       hostId: registered.user.id, createdAt: new Date().toISOString(),
       memberIds: [registered.user.id]
     }]);
+
+    // Verify a normal save does not reset the reservation's original joined_at.
+    const reservationTimestamp = new Date("2020-01-02T03:04:05.000Z");
+    await roomStore.pool.query(
+      "UPDATE nexora_private_room_members SET joined_at = $1 WHERE account_id = $2",
+      [reservationTimestamp, registered.user.id]
+    );
+    await roomStore.replacePrivateRooms([{
+      id: roomId, code: inviteCode, name: "Restart test room", maxPlayers: 4,
+      hostId: registered.user.id, createdAt: new Date().toISOString(),
+      memberIds: [registered.user.id]
+    }]);
+    const preserved = await roomStore.pool.query(
+      "SELECT joined_at FROM nexora_private_room_members WHERE account_id = $1",
+      [registered.user.id]
+    );
+    assert.equal(new Date(preserved.rows[0].joined_at).toISOString(), reservationTimestamp.toISOString());
+
+    // Moving the account to another room must start a new reservation timestamp.
+    const secondInviteCode = `NEXT${randomBytes(2).toString("hex").toUpperCase()}`;
+    const secondRoomId = `private-${secondInviteCode}`;
+    await roomStore.replacePrivateRooms([
+      {
+        id: roomId, code: inviteCode, name: "Restart test room", maxPlayers: 4,
+        hostId: registered.user.id, createdAt: new Date().toISOString(), memberIds: []
+      },
+      {
+        id: secondRoomId, code: secondInviteCode, name: "Moved reservation", maxPlayers: 4,
+        hostId: registered.user.id, createdAt: new Date().toISOString(),
+        memberIds: [registered.user.id]
+      }
+    ]);
+    const moved = await roomStore.pool.query(
+      "SELECT room_id, joined_at FROM nexora_private_room_members WHERE account_id = $1",
+      [registered.user.id]
+    );
+    assert.equal(moved.rows[0].room_id, secondRoomId);
+    assert.ok(new Date(moved.rows[0].joined_at).getTime() > reservationTimestamp.getTime());
     await roomStore.close();
 
     await stopServer();
